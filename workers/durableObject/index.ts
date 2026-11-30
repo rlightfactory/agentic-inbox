@@ -34,14 +34,18 @@ const PARTICIPANTS_SQL = `GROUP_CONCAT(DISTINCT CASE
 	ELSE sender END)`;
 
 /**
- * Gmail-style conversation grouping, as a CTE named `keyed`.
+ * Gmail-style conversation grouping, as CTEs ending in one named `keyed`.
  *
- * Every message gets a `conversation_id`: its normalized subject plus the
- * other party (the sender for received mail, the first recipient for Sent and
- * Drafts), with merged contact addresses counted as one person. Replies
- * therefore join the original conversation even when they were sent days
- * later or carry no usable threading headers. Messages without a subject fall
- * back to their thread id.
+ * Every message gets a `conversation_id`, decided in two steps:
+ * 1. Explicit threading wins: all messages sharing a thread id always belong
+ *    together, even if one of them has no subject or the subject changed.
+ * 2. Threads are then merged with each other by normalized subject plus the
+ *    other party (the sender for received mail, the first recipient for Sent
+ *    and Drafts, with merged contact addresses counted as one person), so
+ *    replies without usable threading headers still join the conversation.
+ *
+ * A thread takes the key of its earliest message that has a subject; a thread
+ * with no subject at all is keyed by its thread id.
  */
 const COUNTERPART_SQL = `LOWER(TRIM(CASE
 	WHEN folder_id IN ('${Folders.SENT}', '${Folders.DRAFT}') THEN
@@ -50,16 +54,26 @@ const COUNTERPART_SQL = `LOWER(TRIM(CASE
 			ELSE COALESCE(recipient, '') END
 	ELSE COALESCE(sender, '') END))`;
 
-const KEYED_CTE = `keyed AS (
+const KEYED_CTE = `keyed_base AS (
 	SELECT m.*,
+		COALESCE(m.thread_id, m.id) AS tkey,
 		CASE WHEN m.ns != ''
-			THEN m.ns || char(31) || COALESCE(a.canonical, m.cp)
-			ELSE COALESCE(m.thread_id, m.id) END AS conversation_id
+			THEN m.ns || char(31) || COALESCE(a.canonical, m.cp) END AS subject_key
 	FROM (
 		SELECT emails.*, ${NORMALIZED_SUBJECT_SQL} AS ns, ${COUNTERPART_SQL} AS cp
 		FROM emails
 	) m
 	LEFT JOIN contact_aliases a ON a.email = m.cp
+), keyed AS (
+	SELECT b.*,
+		COALESCE(
+			FIRST_VALUE(b.subject_key) OVER (
+				PARTITION BY b.tkey
+				ORDER BY (b.subject_key IS NULL), b.date, b.id
+			),
+			b.tkey
+		) AS conversation_id
+	FROM keyed_base b
 )`;
 
 const ALLOWED_SORT_COLUMNS = [
