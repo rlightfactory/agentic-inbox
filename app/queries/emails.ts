@@ -44,6 +44,7 @@ export function useEmails(
 		},
 		enabled: !!mailboxId && (options?.enabled ?? true),
 		refetchInterval: options?.refetchInterval,
+		refetchIntervalInBackground: false,
 	});
 }
 

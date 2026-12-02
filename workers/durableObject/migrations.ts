@@ -183,4 +183,16 @@ export const mailboxMigrations: Migration[] = [
             CREATE INDEX IF NOT EXISTS idx_contact_aliases_canonical ON contact_aliases(canonical);
         `,
 	},
+	{
+		// Materialize conversation_id + add partial unread index & attachment FK index
+		// to eliminate repeated full-table CTE scans on every list/poll request.
+		name: "10_add_conversation_id_and_perf_indexes",
+		sql: `
+            ALTER TABLE emails ADD COLUMN conversation_id TEXT;
+            CREATE INDEX IF NOT EXISTS idx_emails_conversation_id ON emails(conversation_id);
+            CREATE INDEX IF NOT EXISTS idx_emails_folder_conv_date ON emails(folder_id, conversation_id, date DESC);
+            CREATE INDEX IF NOT EXISTS idx_emails_folder_unread ON emails(folder_id) WHERE read = 0;
+            CREATE INDEX IF NOT EXISTS idx_attachments_email_id ON attachments(email_id);
+        `,
+	},
 ];

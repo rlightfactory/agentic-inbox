@@ -23,6 +23,7 @@ import {
 	StarIcon,
 	TrashIcon,
 	TrayIcon,
+	WarningCircleIcon,
 	XIcon,
 } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -122,6 +123,37 @@ function EmailListSkeleton() {
 					</div>
 				</div>
 			))}
+		</div>
+	);
+}
+
+/** Shown when the list fails to load, so a failure never looks like an empty mailbox. */
+function ListLoadError({
+	error,
+	onRetry,
+	retrying,
+}: {
+	error: unknown;
+	onRetry: () => void;
+	retrying: boolean;
+}) {
+	const detail = error instanceof Error ? error.message : "";
+	return (
+		<div className="flex flex-col items-center justify-center py-24 px-6 text-center">
+			<WarningCircleIcon size={48} weight="thin" className="mb-4 text-kumo-warning" />
+			<h3 className="text-base font-semibold text-kumo-default mb-1.5">
+				Couldn&apos;t load your emails
+			</h3>
+			<p className="text-sm text-kumo-subtle max-w-sm mb-2">
+				This is a connection or server problem. Your messages have not been
+				deleted.
+			</p>
+			{detail && (
+				<p className="text-xs text-kumo-subtle max-w-sm mb-5 break-words">{detail}</p>
+			)}
+			<Button variant="primary" size="sm" onClick={onRetry} loading={retrying}>
+				Try again
+			</Button>
 		</div>
 	);
 }
@@ -235,7 +267,10 @@ export default function EmailListRoute() {
 	const {
 		data: emailData,
 		isFetching: isRefreshing,
-	} = useEmails(mailboxId, params, { refetchInterval: 30_000 });
+		isError,
+		error: loadError,
+		refetch,
+	} = useEmails(mailboxId, params, { refetchInterval: 60_000 });
 
 	const emails = emailData?.emails ?? [];
 	const totalCount = emailData?.totalCount ?? 0;
@@ -691,7 +726,9 @@ export default function EmailListRoute() {
 
 				{/* Email rows */}
 				<div className="flex-1 overflow-y-auto">
-				{isRefreshing && emails.length === 0 ? (
+				{isError && emails.length === 0 ? (
+					<ListLoadError error={loadError} onRetry={() => refetch()} retrying={isRefreshing} />
+				) : isRefreshing && emails.length === 0 ? (
 					<EmailListSkeleton />
 				) : emails.length > 0 ? (
 						<div>

@@ -28,6 +28,7 @@ export const emails = sqliteTable("emails", {
 	in_reply_to: text("in_reply_to"),
 	email_references: text("email_references"),
 	thread_id: text("thread_id"),
+	conversation_id: text("conversation_id"),
 	message_id: text("message_id"),
 	raw_headers: text("raw_headers"),
 });
