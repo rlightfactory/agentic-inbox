@@ -270,7 +270,7 @@ export default function EmailListRoute() {
 		isError,
 		error: loadError,
 		refetch,
-	} = useEmails(mailboxId, params, { refetchInterval: 60_000 });
+	} = useEmails(mailboxId, params);
 
 	const emails = emailData?.emails ?? [];
 	const totalCount = emailData?.totalCount ?? 0;

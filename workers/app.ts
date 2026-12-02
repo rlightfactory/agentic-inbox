@@ -90,6 +90,26 @@ app.all("/mcp/*", async (c) => {
 	return mcpHandler.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);
 });
 
+// Live mailbox updates: a WebSocket to the mailbox's Durable Object, which sends a
+// message when mail arrives. Registered here (outside the API sub-app) so the
+// 101 response is returned untouched by the API's CORS middleware. The Access
+// check above already ran for this request.
+app.get("/api/v1/mailboxes/:mailboxId/events", async (c) => {
+	if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
+		return c.text("Expected a WebSocket upgrade", 426);
+	}
+	// Browsers always send Origin on WebSocket handshakes; refuse other sites.
+	const origin = c.req.header("Origin");
+	if (origin && new URL(origin).host !== new URL(c.req.url).host) {
+		return c.text("Forbidden", 403);
+	}
+	const mailboxId = decodeURIComponent(c.req.param("mailboxId"));
+	const exists = await c.env.BUCKET.head(`mailboxes/${mailboxId}.json`);
+	if (!exists) return c.json({ error: "Not found" }, 404);
+	const stub = c.env.MAILBOX.get(c.env.MAILBOX.idFromName(mailboxId));
+	return stub.fetch(c.req.raw);
+});
+
 // Mount the API routes
 app.route("/", apiApp);
 

@@ -121,6 +121,53 @@ export class MailboxDO extends DurableObject<Env> {
 		applyMigrations(this.ctx.storage.sql, mailboxMigrations, this.ctx.storage);
 		this.#backfillSenderNames();
 		this.#backfillConversationIds();
+		// Pings from the browser are answered without waking this object, so an
+		// idle connection costs nothing (no CPU, no database reads).
+		this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+	}
+
+	// ── Live updates (hibernating WebSockets) ──────────────────────
+
+	/** Accept a browser's WebSocket; used to tell it when mail arrives. */
+	async fetch(request: Request): Promise<Response> {
+		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+			return new Response("Expected a WebSocket upgrade", { status: 426 });
+		}
+		const pair = new WebSocketPair();
+		const [client, server] = Object.values(pair);
+		this.ctx.acceptWebSocket(server);
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	// The browser never sends anything besides pings, which are auto-answered.
+	async webSocketMessage(_ws: WebSocket, _message: string | ArrayBuffer): Promise<void> {}
+
+	async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+		try {
+			ws.close(code === 1005 || code === 1006 ? 1000 : code, "closing");
+		} catch {
+			// already closed
+		}
+	}
+
+	async webSocketError(ws: WebSocket): Promise<void> {
+		try {
+			ws.close(1011, "error");
+		} catch {
+			// already closed
+		}
+	}
+
+	/** Tell every connected browser that something new arrived. */
+	#notify(payload: { type: "mail"; folder: string }) {
+		const message = JSON.stringify(payload);
+		for (const socket of this.ctx.getWebSockets()) {
+			try {
+				socket.send(message);
+			} catch {
+				// dead socket; the runtime cleans it up
+			}
+		}
 	}
 
 	/** Clear in-memory read caches whenever mailbox data mutates. */
@@ -1413,5 +1460,6 @@ export class MailboxDO extends DurableObject<Env> {
 			this.db.insert(schema.attachments).values(attachments).run();
 		}
 		this.#bumpVersion();
+		this.#notify({ type: "mail", folder: folderId });
 	}
 }

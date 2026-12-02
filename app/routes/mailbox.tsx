@@ -12,6 +12,7 @@ import ShortcutsDialog from "~/components/ShortcutsDialog";
 import Sidebar from "~/components/Sidebar";
 import { useFolders } from "~/queries/folders";
 import { useMailbox } from "~/queries/mailboxes";
+import { useMailboxEvents } from "~/hooks/useMailboxEvents";
 import { useShortcuts } from "~/hooks/useShortcuts";
 import { useUIStore } from "~/hooks/useUIStore";
 
@@ -21,6 +22,8 @@ export default function MailboxRoute() {
 	const { data: mailbox } = useMailbox(mailboxId);
 	const { data: folders = [] } = useFolders(mailboxId);
 	const [showShortcuts, setShowShortcuts] = useState(false);
+	// Refresh the list when mail arrives (pushed by the server) instead of polling.
+	useMailboxEvents(mailboxId);
 	useShortcuts({ "?": () => setShowShortcuts(true) });
 
 	// Cmd/Ctrl+K toggles the command palette (works even while typing).
